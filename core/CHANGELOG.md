@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-learning.1 (opt-in)
+
+- Add independently audited structural portfolio learning, persistent outcome-only memory and strict holdout promotion. Default solver and existing rule memory remain unchanged.
+- Add native Linux exec filtering for learned solves; conventional solvers remain offline comparison references.
+
 ## 0.1.2-adaptive-repair.1 — 2026-11-25 (experiment)
 
 - Added an opt-in bounded multi-guard controller which ranks source-clause impact, tries conditional propagation, retains strict seed improvements, and independently checks complete answers. Paired fresh and separate transfer-generator controls; not the default schedule. CI results pending.

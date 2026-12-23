@@ -1,0 +1,58 @@
+name: CORE 0.2 autonomous learning
+on:
+  pull_request:
+    paths:
+      - 'core/learning*.py'
+      - '.github/workflows/core-autonomous-learning02.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '25 3 * * *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: core-learning-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  learning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libboost-dev libssl-dev binutils
+      - name: Review gate, build, and linked-dependency gate
+        run: |
+          python core/runtime_audit.py
+          bash core/build.sh
+          python core/runtime_audit.py --seal-build
+      - run: python core/tests.py && python core/learning_tests.py
+      - name: Restore prior scheduled memory (never PR training)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list --workflow core-autonomous-learning02.yml --event schedule --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if test -n "$id"; then gh run download "$id" --name structural-learning-state -D .; fi
+      - name: Freeze disjoint panels and gate
+        run: |
+          cpu=$(awk '/^Cpus_allowed_list:/{split($2,a,/[-,]/);print a[1]}' /proc/self/status)
+          for split in train validation blind; do
+            python core/learning.py generate "$split" "$split"
+          done
+          taskset -c "$cpu" python core/learning.py cycle --train train --validation validation --blind blind --out result --memory learning.sqlite
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: learning-certificate-audit
+          path: |
+            train/
+            validation/
+            blind/
+            result/
+      - uses: actions/upload-artifact@v4
+        if: success() && github.event_name == 'schedule'
+        with:
+          name: structural-learning-state
+          path: learning.sqlite
