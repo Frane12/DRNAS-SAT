@@ -39,10 +39,13 @@ def store_rules(path, rules):
         return len(new-old)
 
 
-def run(source, evidence, seconds=5, mode='default', audit_seconds=5, rule_memory=None, rule_feedback=False, strategy_profile=None):
+def run(source, evidence, seconds=5, mode='default', audit_seconds=5, rule_memory=None, rule_feedback=False, strategy_profile=None, structural_guard=False):
     started = time.monotonic()
     result = dict(status='UNKNOWN', mode=mode, budget_s=seconds)
     env=os.environ.copy()
+    for key in ('DRNAS_LEARNING_NO_EXEC','LD_PRELOAD','LD_AUDIT'):
+        env.pop(key,None)
+    if structural_guard: env['DRNAS_LEARNING_NO_EXEC']='1'
     env.pop('DRNAS_CORE_RULE_MEMORY',None)
     env.pop('DRNAS_CORE_RULE_SELECT',None)
     env.pop('DRNAS_CORE_FREEDOM_PROFILE',None)
@@ -138,7 +141,13 @@ if __name__ == '__main__':
     parser.add_argument('--audit-seconds', type=float, default=5)
     parser.add_argument('--rule-memory', help='optional persistent symbolic rule file')
     parser.add_argument('--rule-feedback', action='store_true', help='learn contextual rule scheduling utility')
+    parser.add_argument('--learned-policy', type=pathlib.Path, help='optional promoted structural portfolio')
     args = parser.parse_args()
-    answer = run(args.input, args.evidence, args.seconds, args.mode, args.audit_seconds, args.rule_memory, args.rule_feedback)
+    if args.learned_policy:
+        if args.mode!='default' or args.rule_memory or args.rule_feedback: parser.error('learned policy is a separate scheduling mode')
+        from learning import solve_promoted
+        answer = solve_promoted(pathlib.Path(args.input),pathlib.Path(args.evidence),args.seconds,args.audit_seconds,args.learned_policy)
+    else:
+        answer = run(args.input, args.evidence, args.seconds, args.mode, args.audit_seconds, args.rule_memory, args.rule_feedback)
     print(json.dumps(answer, ensure_ascii=False))
     sys.exit(0 if answer['status'] in ('SAT', 'UNSAT', 'PROVED', 'THEOREM_APPLIED', 'UNKNOWN', 'TIMEOUT', 'AUDIT_LIMIT') else 1)

@@ -398,8 +398,30 @@ struct Core {
         cout<<"s "<<(rc==10?"SATISFIABLE":rc==20?"UNSATISFIABLE":"UNKNOWN")<<'\n';
     }
 };
+#ifdef __linux__
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <cerrno>
+static bool learning_no_child_exec(){
+    sock_filter code[]={
+        BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(seccomp_data,nr)),
+        BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_execve,2,0),
+        BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_execveat,1,0),
+        BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW),
+        BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM)
+    };
+    sock_fprog f{static_cast<unsigned short>(sizeof(code)/sizeof(code[0])),code};
+    return !prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)
+        && !prctl(PR_SET_SECCOMP,SECCOMP_MODE_FILTER,&f,0,0);
+}
+#else
+static bool learning_no_child_exec(){return false;}
+#endif
 int main(int argc,char** argv){
     try{
+        if(getenv("DRNAS_LEARNING_NO_EXEC") && !learning_no_child_exec())throw runtime_error("structural learning exec guard unavailable");
         if(argc<3||argc>5)throw runtime_error("usage: drnas-core INPUT.cnf|INPUT.op|INPUT.sop EVIDENCE [seconds [default|memory|no-share|freedom|regional|regional2|regional3|regional4|regional5]]");
         double seconds=5;if(argc>=4){size_t used;seconds=stod(argv[3],&used);if(used!=strlen(argv[3]))throw runtime_error("invalid budget");}
         if(!isfinite(seconds)||seconds<=0||seconds>86400)throw runtime_error("invalid budget");
